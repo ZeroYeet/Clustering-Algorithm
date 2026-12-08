@@ -56,6 +56,7 @@ def evaluate_dataset(
     dataset_name: str,
     *,
     dataset_url: str | None = None,
+    dataset_path: str | Path | None = None,
     target_column: str | None = None,
     has_header: bool | None = None,
     include_target: bool = True,
@@ -72,6 +73,8 @@ def evaluate_dataset(
         "target_column": target_column,
         "has_header": has_header,
     }
+    if dataset_path is not None:
+        load_options["path"] = dataset_path
     if not include_target:
         load_options["include_target"] = False
     features, true_labels = load_benchmark_data(dataset_name, **load_options)
@@ -251,12 +254,20 @@ def print_results(results: list[dict[str, Any]]) -> None:
         print(" | ".join(str(value).ljust(widths[i]) for i, value in enumerate(row)))
 
 
-def save_csv(results: list[dict[str, Any]], output_path: str | Path) -> None:
+def save_csv(
+    results: list[dict[str, Any]],
+    output_path: str | Path,
+    *,
+    fieldnames: tuple[str, ...] | None = None,
+) -> None:
     """Write benchmark results to a CSV file."""
     output_file_path = Path(output_path)
     output_file_path.parent.mkdir(parents=True, exist_ok=True)
     with output_file_path.open("w", newline="", encoding="utf-8") as output_file:
-        writer = csv.DictWriter(output_file, fieldnames=METRIC_FIELDS)
+        writer = csv.DictWriter(
+            output_file,
+            fieldnames=fieldnames if fieldnames is not None else METRIC_FIELDS,
+        )
         writer.writeheader()
         writer.writerows(results)
 
@@ -296,31 +307,37 @@ def save_plot(
         ]
     )
     metric_values[:, 0] *= 100
-    figure, (metrics_axis, runtime_axis) = plt.subplots(
-        2, 1, figsize=(max(9, 2.3 * len(results)), 8)
+    figure, axes = plt.subplots(
+        3,
+        2,
+        figsize=(max(14, 1.2 * len(results)), 12),
     )
     figure.suptitle(title, fontsize=15)
     x_positions = np.arange(len(results))
-    bar_width = 0.11
-    for metric_index, metric_name in enumerate(metric_names):
-        offset = (metric_index - (len(metric_names) - 1) / 2) * bar_width
-        bars = metrics_axis.bar(
-            x_positions + offset,
-            metric_values[:, metric_index],
-            bar_width,
-            label=metric_name,
-        )
+    metric_axes = axes.flat[: len(metric_names)]
+    runtime_axis = axes.flat[-1]
+    metric_colors = ("tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple")
+    for metric_index, (metric_axis, metric_name, color) in enumerate(
+        zip(metric_axes, metric_names, metric_colors)
+    ):
+        values = metric_values[:, metric_index]
+        bars = metric_axis.bar(x_positions, values, color=color)
         labels = [
-            f"{height:.1f}" if np.isfinite(height) else ""
-            for height in metric_values[:, metric_index]
+            f"{value:.1f}" if np.isfinite(value) else ""
+            for value in values
         ]
-        metrics_axis.bar_label(bars, labels=labels, fontsize=6, padding=2)
-
-    metrics_axis.set_ylabel("Score (%) / normalized score x100")
-    metrics_axis.set_ylim(*score_axis_limits(metric_values))
-    metrics_axis.set_xticks(x_positions, datasets)
-    metrics_axis.legend(ncols=4, loc="lower center", bbox_to_anchor=(0.5, 1.01))
-    metrics_axis.grid(axis="y", linestyle=":", alpha=0.5)
+        metric_axis.bar_label(bars, labels=labels, fontsize=6, padding=2)
+        metric_axis.set_title(metric_name)
+        metric_axis.set_ylabel("Score (%)")
+        metric_axis.set_ylim(*score_axis_limits(values))
+        metric_axis.set_xticks(
+            x_positions,
+            datasets,
+            rotation=35,
+            ha="right",
+            fontsize=8,
+        )
+        metric_axis.grid(axis="y", linestyle=":", alpha=0.5)
 
     runtimes = [result["runtime_seconds"] for result in results]
     runtime_bars = runtime_axis.bar(x_positions, runtimes, color="slateblue")
@@ -328,10 +345,16 @@ def save_plot(
     runtime_axis.set_title("Execution time")
     runtime_axis.set_ylabel("Seconds")
     runtime_axis.set_ylim(0, max(runtimes, default=0.0) * 1.2 or 1.0)
-    runtime_axis.set_xticks(x_positions, datasets)
+    runtime_axis.set_xticks(
+        x_positions,
+        datasets,
+        rotation=35,
+        ha="right",
+        fontsize=8,
+    )
     runtime_axis.grid(axis="y", linestyle=":", alpha=0.5)
 
-    figure.subplots_adjust(top=0.82, hspace=0.4)
+    figure.tight_layout(rect=(0, 0, 1, 0.96))
     plot_path = Path(output_path)
     plot_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(plot_path, dpi=160, bbox_inches="tight")
@@ -356,6 +379,13 @@ def main() -> None:
         "--data-url",
         dest="dataset_url",
         help="Direct HTTP(S) URL to a tabular CSV dataset.",
+    )
+    dataset_group.add_argument(
+        "--dataset-file",
+        "--data-file",
+        dest="dataset_file",
+        type=Path,
+        help="Path to a local CSV dataset.",
     )
     parser.add_argument(
         "--target-column",
@@ -398,20 +428,27 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if not args.dataset_url and (
+    if not args.dataset_url and not args.dataset_file and (
         args.target_column is not None or args.no_header or args.no_target
     ):
-        parser.error("--target-column, --no-header, and --no-target require --dataset-url")
+        parser.error(
+            "--target-column, --no-header, and --no-target require "
+            "--dataset-url or --dataset-file"
+        )
     if args.no_target and args.target_column is not None:
         parser.error("--target-column cannot be used with --no-target")
     if args.no_target and args.n_clusters is None:
         parser.error("--n-clusters is required with --no-target")
 
-    if args.dataset_url:
+    if args.dataset_url or args.dataset_file:
+        dataset_name = (
+            args.dataset_file.stem if args.dataset_file is not None else "custom"
+        )
         results = [
             evaluate_dataset(
-                "custom",
+                dataset_name,
                 dataset_url=args.dataset_url,
+                dataset_path=args.dataset_file,
                 target_column=args.target_column,
                 has_header=False if args.no_header else None,
                 include_target=not args.no_target,

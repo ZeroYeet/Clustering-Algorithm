@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import matplotlib
@@ -18,7 +19,7 @@ from benchmark_data import (
     load_benchmark_data,
 )
 from model.dca import ip_dca
-from model.evaluate_mw_kmeans import (
+from evaluate_mw_kmeans import (
     METRIC_FIELDS,
     RESULTS_DIR,
     resolve_cluster_count,
@@ -40,6 +41,7 @@ def evaluate_dataset(
     dataset_name: str,
     *,
     dataset_url: str | None = None,
+    dataset_path: str | Path | None = None,
     target_column: str | None = None,
     has_header: bool | None = None,
     include_target: bool = True,
@@ -54,13 +56,20 @@ def evaluate_dataset(
     gk_tau: float = 0.1,
     tol: float = 1e-6,
     random_state: int = 42,
+    progress_callback: Callable[[str, int, int], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Evaluate every project clustering model on one loaded dataset."""
+    model_count = 4
+    if progress_callback is not None:
+        progress_callback("Loading data", 0, model_count)
+
     load_options: dict[str, Any] = {
         "url": dataset_url,
         "target_column": target_column,
         "has_header": has_header,
     }
+    if dataset_path is not None:
+        load_options["path"] = dataset_path
     if not include_target:
         load_options["include_target"] = False
     features, true_labels = load_benchmark_data(dataset_name, **load_options)
@@ -90,6 +99,8 @@ def evaluate_dataset(
             mw_model.n_iter_,
         )
     )
+    if progress_callback is not None:
+        progress_callback("MW-K-means", 1, model_count)
 
     with threadpool_limits(limits=1):
         start = time.perf_counter()
@@ -118,6 +129,8 @@ def evaluate_dataset(
             best_kmeans["iterations"],
         )
     )
+    if progress_callback is not None:
+        progress_callback("K-means", 2, model_count)
 
     start = time.perf_counter()
     dca_result = ip_dca(
@@ -141,6 +154,8 @@ def evaluate_dataset(
             dca_result["iterations"],
         )
     )
+    if progress_callback is not None:
+        progress_callback("DCA", 3, model_count)
 
     gk_model = GKRDCA(
         n_clusters=n_clusters,
@@ -165,6 +180,8 @@ def evaluate_dataset(
             gk_model.n_iter_,
         )
     )
+    if progress_callback is not None:
+        progress_callback("GK-RDCA", model_count, model_count)
     return results
 
 
@@ -298,6 +315,52 @@ def save_combined_plot(
     plt.close(figure)
 
 
+_last_progress_length = 0
+
+
+def format_duration(seconds: float) -> str:
+    """Format elapsed or remaining time as HH:MM:SS."""
+    seconds = max(0, int(seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours:d}:{minutes:02d}:{secs:02d}"
+    return f"{minutes:02d}:{secs:02d}"
+
+
+def print_progress(
+    label: str,
+    completed: int,
+    total: int,
+    *,
+    width: int = 32,
+    elapsed_seconds: float | None = None,
+    remaining_seconds: float | None = None,
+) -> None:
+    """Render an in-place terminal progress bar."""
+    global _last_progress_length
+
+    total = max(total, 1)
+    completed = min(max(completed, 0), total)
+    filled = int(width * completed / total)
+    bar = "=" * filled + "-" * (width - filled)
+    line = f"[{bar}] {completed}/{total} {label}"
+    if elapsed_seconds is not None:
+        elapsed = format_duration(elapsed_seconds)
+        line += f" | Elapsed: {elapsed}"
+        if remaining_seconds is not None:
+            remaining = format_duration(remaining_seconds)
+            line += f" | ETA: {remaining}"
+
+    if sys.stdout.isatty():
+        sys.stdout.write(f"\r{' ' * _last_progress_length}\r{line}")
+    else:
+        sys.stdout.write(f"\r{line}")
+
+    _last_progress_length = len(line)
+    sys.stdout.flush()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Compare MW-K-means, K-means, DCA, and GK-RDCA."
@@ -314,6 +377,13 @@ def main() -> None:
         "--data-url",
         dest="dataset_url",
         help="Direct HTTP(S) URL to a tabular CSV dataset.",
+    )
+    dataset_group.add_argument(
+        "--dataset-file",
+        "--data-file",
+        dest="dataset_file",
+        type=Path,
+        help="Path to a local CSV dataset.",
     )
     parser.add_argument(
         "--target-column",
@@ -366,25 +436,71 @@ def main() -> None:
 
     if args.n_init <= 0:
         parser.error("--n-init must be positive")
-    if not args.dataset_url and (
+    if not args.dataset_url and not args.dataset_file and (
         args.target_column is not None or args.no_header or args.no_target
     ):
-        parser.error("--target-column, --no-header, and --no-target require --dataset-url")
+        parser.error(
+            "--target-column, --no-header, and --no-target require "
+            "--dataset-url or --dataset-file"
+        )
     if args.no_target and args.target_column is not None:
         parser.error("--target-column cannot be used with --no-target")
     if args.no_target and args.n_clusters is None:
         parser.error("--n-clusters is required with --no-target")
 
-    if args.dataset_url:
-        dataset_names = (args.name or "custom",)
+    if args.dataset_url or args.dataset_file:
+        dataset_name = (
+            args.name
+            or (
+                args.dataset_file.stem
+                if args.dataset_file is not None
+                else "custom"
+            )
+        )
+        dataset_names = (dataset_name,)
     else:
         dataset_names = expand_dataset_selection(args.dataset)
-    results = [
-        row
-        for dataset_name in dataset_names
-        for row in evaluate_dataset(
+    results: list[dict[str, Any]] = []
+    dataset_total = len(dataset_names)
+    overall_start = time.perf_counter()
+    overall_total = dataset_total * 4
+    for dataset_index, dataset_name in enumerate(dataset_names, start=1):
+        elapsed_seconds = time.perf_counter() - overall_start
+        overall_completed = (dataset_index - 1) * 4
+        remaining_seconds = (
+            elapsed_seconds * (overall_total - overall_completed) / overall_completed
+            if overall_completed > 0
+            else None
+        )
+        print_progress(
+            f"Dataset {dataset_index}/{dataset_total}: {dataset_name}",
+            dataset_index - 1,
+            dataset_total,
+            elapsed_seconds=elapsed_seconds,
+            remaining_seconds=remaining_seconds,
+        )
+
+        def model_progress(model_name: str, completed: int, total: int) -> None:
+            elapsed_seconds = time.perf_counter() - overall_start
+            overall_completed = (dataset_index - 1) * 4 + completed
+            remaining_seconds = (
+                elapsed_seconds * (overall_total - overall_completed) / overall_completed
+                if overall_completed > 0
+                else None
+            )
+            print_progress(
+                f"Dataset {dataset_index}/{dataset_total}: {dataset_name} | "
+                f"Model: {model_name}",
+                completed,
+                total,
+                elapsed_seconds=elapsed_seconds,
+                remaining_seconds=remaining_seconds,
+            )
+
+        dataset_results = evaluate_dataset(
             dataset_name,
             dataset_url=args.dataset_url,
+            dataset_path=args.dataset_file,
             target_column=args.target_column,
             has_header=False if args.no_header else None,
             include_target=not args.no_target,
@@ -399,8 +515,26 @@ def main() -> None:
             gk_tau=args.gk_tau,
             tol=args.tol,
             random_state=args.random_state,
+            progress_callback=model_progress,
         )
-    ]
+        results.extend(dataset_results)
+        elapsed_seconds = time.perf_counter() - overall_start
+        overall_completed = dataset_index * 4
+        remaining_seconds = (
+            elapsed_seconds * (overall_total - overall_completed) / overall_completed
+            if overall_completed < overall_total and overall_completed > 0
+            else 0.0
+        )
+        print_progress(
+            f"Dataset {dataset_index}/{dataset_total}: {dataset_name}",
+            dataset_index,
+            dataset_total,
+            elapsed_seconds=elapsed_seconds,
+            remaining_seconds=remaining_seconds,
+        )
+    if dataset_names:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
     try:
         output_path, plot_path = resolve_output_paths(
             args.name,
