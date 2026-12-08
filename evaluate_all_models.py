@@ -51,7 +51,6 @@ def evaluate_dataset(
     n_init: int = 10,
     max_iter: int = 300,
     dca_t: float = 10.0,
-    dca_max_iter: int = 1000,
     gk_sigma: float = 1.0,
     gk_tau: float = 0.1,
     tol: float = 1e-6,
@@ -137,7 +136,7 @@ def evaluate_dataset(
         features,
         n_clusters=n_clusters,
         t=dca_t,
-        max_iter=dca_max_iter,
+        max_iter=max_iter,
         tol=tol,
         random_state=random_state,
         n_init=n_init,
@@ -315,9 +314,6 @@ def save_combined_plot(
     plt.close(figure)
 
 
-_last_progress_length = 0
-
-
 def format_duration(seconds: float) -> str:
     """Format elapsed or remaining time as HH:MM:SS."""
     seconds = max(0, int(seconds))
@@ -333,18 +329,17 @@ def print_progress(
     completed: int,
     total: int,
     *,
-    width: int = 32,
+    width: int = 24,
     elapsed_seconds: float | None = None,
     remaining_seconds: float | None = None,
 ) -> None:
     """Render an in-place terminal progress bar."""
-    global _last_progress_length
-
     total = max(total, 1)
     completed = min(max(completed, 0), total)
     filled = int(width * completed / total)
     bar = "=" * filled + "-" * (width - filled)
-    line = f"[{bar}] {completed}/{total} {label}"
+    short_label = label if len(label) <= 64 else f"{label[:61]}..."
+    line = f"[{bar}] {completed}/{total} {short_label}"
     if elapsed_seconds is not None:
         elapsed = format_duration(elapsed_seconds)
         line += f" | Elapsed: {elapsed}"
@@ -353,11 +348,9 @@ def print_progress(
             line += f" | ETA: {remaining}"
 
     if sys.stdout.isatty():
-        sys.stdout.write(f"\r{' ' * _last_progress_length}\r{line}")
+        sys.stdout.write(f"\r\033[2K{line}")
     else:
         sys.stdout.write(f"\r{line}")
-
-    _last_progress_length = len(line)
     sys.stdout.flush()
 
 
@@ -409,7 +402,6 @@ def main() -> None:
     parser.add_argument("--n-init", type=int, default=10)
     parser.add_argument("--max-iter", type=int, default=300)
     parser.add_argument("--dca-t", type=float, default=10.0)
-    parser.add_argument("--dca-max-iter", type=int, default=1000)
     parser.add_argument("--gk-sigma", type=float, default=1.0)
     parser.add_argument("--gk-tau", type=float, default=0.1)
     parser.add_argument("--tol", type=float, default=1e-6)
@@ -510,7 +502,6 @@ def main() -> None:
             n_init=args.n_init,
             max_iter=args.max_iter,
             dca_t=args.dca_t,
-            dca_max_iter=args.dca_max_iter,
             gk_sigma=args.gk_sigma,
             gk_tau=args.gk_tau,
             tol=args.tol,

@@ -1,9 +1,10 @@
 import numpy as np
+from scipy.spatial.distance import cdist
 
 
 def _sq_dists(V, X):
     """D[i, k] = ||x_k - v_i||^2, kích thước (c, n)."""
-    return ((V[:, None, :] - X[None, :, :]) ** 2).sum(axis=2)
+    return cdist(V, X, metric="sqeuclidean")
 
 
 def _proj_simplex(Y):
@@ -153,19 +154,23 @@ def _ip_dca_single(
     n_iter = warmup
     for n_iter in range(warmup + 1, max_iter + 1):
         Un, Vn = _step(U, V, X, rho, t, r)
+        candidate_objective = penalized_objective(X, Un, Vn, t)
         # nếu F1 tăng thì rho quá nhỏ (H1 mất tính lồi): tăng rho rồi thử lại
         tries = 0
-        while penalized_objective(X, Un, Vn, t) > history[-1] + 1e-12 and rho < rho_max and tries < 100:
+        while candidate_objective > history[-1] + 1e-12 and rho < rho_max and tries < 100:
             rho = min(rho / tau, rho_max)
             Un, Vn = _step(U, V, X, rho, t, r)
+            candidate_objective = penalized_objective(X, Un, Vn, t)
             tries += 1
         diff = np.sqrt(((Un - U) ** 2).sum() + ((Vn - V) ** 2).sum())
         U, V = Un, Vn
-        history.append(penalized_objective(X, U, V, t))
+        history.append(candidate_objective)
         if diff <= tol:
             break
 
     labels = U.argmax(axis=0)
+    final_mssc = mssc_objective(X, U, V)
+    final_penalty = penalty(U)
     return {
         "labels": labels,
         "memberships": U,
@@ -174,9 +179,9 @@ def _ip_dca_single(
         "radius": r,
         "iterations": len(history),
         "objective_history": history,
-        "mssc": mssc_objective(X, U, V),
-        "penalty": penalty(U),
-        "penalized_objective": penalized_objective(X, U, V, t),
+        "mssc": final_mssc,
+        "penalty": final_penalty,
+        "penalized_objective": final_mssc + t * final_penalty,
     }
 
 
