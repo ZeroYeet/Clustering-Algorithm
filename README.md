@@ -81,21 +81,12 @@ and infers the cluster count from its distinct values. `--target-column` can
 select a different label column.
 
 
-<<<<<<< Updated upstream
-The combined CSV and PNG file names can be set together with `--name`; both
-are saved under `results/` by default. For example,
-`python evaluate_all_models.py --name bank_results` creates
-`results/bank_results.csv` and `results/bank_results.png`. When evaluating a
-custom CSV URL, `--name` also replaces the `custom` dataset label shown in the
-CSV and chart; without it, that label remains `custom`. For example:
-=======
 The combined evaluator writes `results/all_models_results.csv` and
 `results/all_models_results.png` by default. Use `--name` to choose both names,
 or `--output` and `--plot` to set their paths individually. Missing output
 directories are created automatically. The comparison plot shows each score
 (Silhouette, Accuracy, Precision, Recall, and F1) and execution time in its own
 subplot.
->>>>>>> Stashed changes
 
 ```bash
 python evaluate_all_models.py --data-url "https://example.com/bank.csv" --no-target --n-clusters 3 --name bank
