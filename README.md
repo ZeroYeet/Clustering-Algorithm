@@ -1,118 +1,75 @@
-# Clustering Algorithm comparation
+# Clustering Algorithm Comparison
 
-This project implements different clustering algorithms and compares them
-with each other.
+Compare four clustering algorithms on built-in datasets or your own CSV data.
 
-## Setup
+## Install
 
 ```bash
 pip install -r requirements.txt
 ```
 
-## Evaluate datasets
+## Run
+
+Run all algorithms or one algorithm:
 
 ```bash
-python -m model.evaluate_mw_kmeans
-python -m model.evaluate_classic_kmeans
-python -m model.evaluate_dca
-python -m model.evaluate_gk_rdca
 python evaluate_all_models.py
+python evaluate_mw_kmeans.py
+python evaluate_classic_kmeans.py
+python evaluate_dca.py
+python evaluate_gk_rdca.py
 ```
 
-The individual model scripts default
-to all four datasets: Iris, Wine, Breast Cancer, and Yeast. Yeast is loaded
-from the classic OpenML dataset ID 181 (1,484 samples, 8 numeric features,
-10 classes); the first Yeast run requires internet access and scikit-learn
-caches the download. `evaluate_all_models.py` runs all four models and writes
-one row for each model and dataset to `results/all_models_results.csv` by
-default. Select one dataset or all; the program also exports a comparison chart to
-`results/all_models_results.png`. Silhouette is the primary clustering score
-and does not require ground-truth labels. When labels are present, outputs also
-include Accuracy, Precision, Recall, and F1. Those supervised metrics are
-blank for unlabeled inputs. ARI and NMI are not reported. Comparison charts
-scale Silhouette by 100 for comparison with percentage scores.
-Silhouette is computed on the full data up to 2,000 rows and on a fixed,
-reproducible sample of 2,000 rows for larger datasets.
+Built-in datasets: Iris, Wine, Breast Cancer, and Yeast. The first Yeast run
+downloads data from [OpenML](https://www.openml.org/d/181) and requires internet.
+Use `--dataset iris` (or `wine`, `cancer`, `yeast`, `all`) to select data.
+
+## Evaluate a CSV
 
 ```bash
-python -m model.evaluate_mw_kmeans --dataset iris
-python -m model.evaluate_classic_kmeans --dataset wine
-python -m model.evaluate_mw_kmeans --dataset yeast
-python -m model.evaluate_mw_kmeans --dataset all
-python evaluate_all_models.py --dataset iris
+python evaluate_all_models.py --dataset-url "https://example.com/data.csv" --target-column class
+python evaluate_all_models.py --dataset-url "https://example.com/data.csv" --no-target --n-clusters 3
+python evaluate_gk_rdca.py --dataset-file data\bankVN80k.csv --target-column cluster_group
 ```
 
-To evaluate a tabular CSV hosted at a direct HTTP(S) download URL, provide
-`--dataset-url` (or its alias `--data-url`) instead of `--dataset`.
-Target column can be selected by name or zero-based index with `--target-column`.
-Numeric features are median-imputed, categorical features are mode-imputed and
-one-hot encoded, and the resulting features are scaled to `[0, 1]`. Missing
-target values are rejected. Columns whose names clearly identify them as IDs
-(for example `User ID`) are excluded automatically. A header is required when
-the feature columns are categorical; CSV, TSV, semicolon, and pipe delimiters
-are detected automatically. Use `--no-header` for headerless files with
-categorical features when automatic header detection is ambiguous. For example:
+All evaluators accept a local file via `--dataset-file` (`--data-file` alias)
+or a direct CSV URL. The last column is the target by default; for unlabeled
+data, use `--no-target --n-clusters`. CSV, TSV, semicolon, and pipe delimiters
+are supported. Numeric values are median-imputed, categorical values are
+mode-imputed and one-hot encoded, and features are scaled to `[0, 1]`.
 
-```bash
-python -m model.evaluate_classic_kmeans --dataset-url "https://example.com/data.csv" --target-column "column_name"
-python -m model.evaluate_mw_kmeans --dataset-url "https://example.com/data.csv" --target-column "column_name"
-python -m model.evaluate_dca --dataset-url "https://example.com/data.csv" --target-column "column_name"
-python -m model.evaluate_gk_rdca --dataset-url "https://example.com/data.csv" --target-column "column_name"
-python evaluate_all_models.py --dataset-url "https://example.com/data.csv" --target-column "column_name"
-```
+## Results
 
-This supports direct links to tabular files, not dataset landing pages (such as
-a Kaggle dataset page). Numeric and categorical columns are supported; formats
-such as Excel, archives, and images are not CSV tabular inputs.
+The combined evaluator saves `results/all_models_results.csv` and
+`results/all_models_results.png`. Use `--name` to change both names, or
+`--output` and `--plot` to set paths individually.
 
-For a linked CSV with no ground-truth label column, pass `--no-target` and
-provide the desired number of clusters with `--n-clusters`. All columns are
-then treated as features (identifier columns are still excluded), and only
-Silhouette and operational metrics are
-reported. For example:
+Silhouette is reported for all datasets. When labels are available, Accuracy,
+Precision, Recall, and F1 are also reported. Silhouette uses a reproducible
+sample of 2,000 rows for larger datasets. Algorithm initializations are chosen
+by their clustering objective, not by the labels. Use `--n-init` to set the
+number of IP-DCA restarts.
 
-```bash
-python evaluate_all_models.py --dataset-url "https://example.com/unlabeled.csv" --no-target --n-clusters 3
-python -m model.evaluate_gk_rdca --dataset-url "https://example.com/unlabeled.csv" --no-target --n-clusters 3
-```
+## Research sources and benchmark datasets
 
-By default, linked CSV evaluation still treats the last column as the target
-and infers the cluster count from its distinct values. `--target-column` can
-select a different label column.
+The built-in datasets above are separate from the benchmark datasets reported
+in the papers. Dataset notation is `objects x features / clusters`.
 
-
-The combined evaluator writes `results/all_models_results.csv` and
-`results/all_models_results.png` by default. Use `--name` to choose both names,
-or `--output` and `--plot` to set their paths individually. Missing output
-directories are created automatically. The comparison plot shows each score
-(Silhouette, Accuracy, Precision, Recall, and F1) and execution time in its own
-subplot.
-
-```bash
-python evaluate_all_models.py --data-url "https://example.com/bank.csv" --no-target --n-clusters 3 --name bank
-```
-
-If the name ends in `.csv` or `.png`, that extension is removed before
-generating both files. Use `--output` or `--plot` to override either output
-path individually. Missing output directories are created automatically.
-
-
-## Notes
-
-- `beta` controls the density threshold: `MinPts = ceil(beta * N)`
-- `theta` scales neighborhood radius `epsilon` based on average pairwise distance
-- `MWKMeans` treats low-density points as noise by default; the benchmark sets
-  `remove_noise=False` so every point is included in the evaluation
-- MW-K-means computes the mean pairwise distance in triangular chunks and
-  updates nearest-center distances incrementally; density estimation remains
-  quadratic in the number of samples
-- Multiple initializations choose using clustering inertia only, without
-  consulting dataset labels; better inertia does not guarantee higher
-  Silhouette or accuracy on every dataset
-- IP-DCA uses k-means++ center initialization and can run multiple restarts;
-  it retains the run with the lowest DCA penalized objective, without consulting
-  ground-truth labels. Set the restart count with `--n-init`.
-- Classic K-means uses the project's implementation in `kmeans.py` and runs
-  10 random initializations by default, selecting the result with lowest inertia
-
-Yeast source: [OpenML dataset 181](https://www.openml.org/d/181).
+- **IP-DCA, GK-DCA, and GK-RDCA:** Le Thi Hoai An, Le Hoai Minh, and Pham
+  Dinh Tao, "New and efficient DCA based algorithms for minimum sum-of-squares
+  clustering," *Pattern Recognition* 47 (2014), 388-401,
+  [doi:10.1016/j.patcog.2013.07.012](https://doi.org/10.1016/j.patcog.2013.07.012).
+  Benchmarks: Pima 768x8/2, Yeast 1484x8/10, ADN 3186x60/3, Vote 435x16/2,
+  Lympho 148x18/4, Waveform 5000x40/3, Papillon 23x4/4, Iris 150x4/3,
+  Ionosphere 315x34/3, Wine 178x13/3, Breast 683x9/2, Statlog 4435x36/6,
+  Glass 214x10/6, and Comp 3891x10/3. The paper's table lists 14 datasets.
+- **MSSC by DC programming and DCA:** Le Thi Hoai An and Pham Dinh Tao,
+  "Minimum Sum-of-Squares Clustering by DC Programming and DCA," ICIC 2009,
+  LNAI 5755, 327-340. Benchmarks: Papillon 23x4/5, Iris 150x4/3,
+  Gene 384x17/5, Vote 435x16/2, ADN 3186x60/3, Yeast 2945x15/16,
+  Serum 517x12/8, and Human Cancer 60x768/9.
+- **MW-K-means:** YanPing Zhao and XiaoLai Zhou, "K-means Clustering Algorithm
+  and Its Improvement Research," *Journal of Physics: Conference Series*
+  1873 (2021), 012074,
+  [doi:10.1088/1742-6596/1873/1/012074](https://doi.org/10.1088/1742-6596/1873/1/012074).
+  Benchmarks: Iris 150x4/3, Wine 178x13/3, and Haberman 306x3/2.
