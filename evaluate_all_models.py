@@ -11,7 +11,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from threadpoolctl import threadpool_limits
-from tqdm import tqdm
 
 from benchmark_data import (
     DATASET_SELECTIONS,
@@ -19,7 +18,7 @@ from benchmark_data import (
     load_benchmark_data,
 )
 from model.dca import ip_dca
-from evaluate_mw_kmeans import (
+from model.evaluate_mw_kmeans import (
     METRIC_FIELDS,
     RESULTS_DIR,
     resolve_cluster_count,
@@ -68,8 +67,6 @@ def evaluate_dataset(
     n_clusters = resolve_cluster_count(true_labels, n_clusters)
     results: list[dict[str, Any]] = []
 
-    if progress is not None:
-        progress.set_postfix_str("MW-K-means")
     mw_model = MWKMeans(
         n_clusters=n_clusters,
         beta=beta,
@@ -93,9 +90,6 @@ def evaluate_dataset(
             mw_model.n_iter_,
         )
     )
-    if progress is not None:
-        progress.update()
-        progress.set_postfix_str("K-means")
 
     with threadpool_limits(limits=1):
         start = time.perf_counter()
@@ -124,9 +118,6 @@ def evaluate_dataset(
             best_kmeans["iterations"],
         )
     )
-    if progress is not None:
-        progress.update()
-        progress.set_postfix_str("DCA")
 
     start = time.perf_counter()
     dca_result = ip_dca(
@@ -150,9 +141,6 @@ def evaluate_dataset(
             dca_result["iterations"],
         )
     )
-    if progress is not None:
-        progress.update()
-        progress.set_postfix_str("GK-RDCA")
 
     gk_model = GKRDCA(
         n_clusters=n_clusters,
@@ -177,9 +165,6 @@ def evaluate_dataset(
             gk_model.n_iter_,
         )
     )
-    if progress is not None:
-        progress.update()
-        progress.set_postfix_str("Complete")
     return results
 
 
@@ -241,18 +226,17 @@ def save_combined_plot(
     results: list[dict[str, Any]],
     output_path: str | Path,
 ) -> None:
-    """Save supervised metrics, Silhouette, and runtime comparisons as a PNG."""
+    """Save each supervised metric, Silhouette, and runtime as separate subplots."""
     if not results:
         raise ValueError("At least one model result is required to create a plot")
 
     names = [f"{row['dataset']}\n{row['model']}" for row in results]
     positions = np.arange(len(results))
 
-    figure, (metrics_axis, runtime_axis) = plt.subplots(
+    figure, axes = plt.subplots(
+        3,
         2,
-        1,
-        figsize=(max(12, 1.8 * len(results)), 8),
-        gridspec_kw={"height_ratios": [2, 1]},
+        figsize=(max(14, 1.2 * len(results)), 12),
     )
     metric_names = ("Silhouette x100", "Accuracy", "Precision", "Recall", "F1")
     metric_fields = (
@@ -262,6 +246,8 @@ def save_combined_plot(
         "recall_macro_percent",
         "f1_macro_percent",
     )
+    metric_axes = axes.flat[: len(metric_names)]
+    runtime_axis = axes.flat[-1]
     metric_values = np.asarray(
         [
             [
@@ -273,34 +259,35 @@ def save_combined_plot(
     )
     metric_values[:, 0] *= 100
     figure.suptitle("Clustering model comparison", fontsize=15)
-    bar_width = 0.1
-    bar_spacing = 0.14
-    for metric_index, metric_name in enumerate(metric_names):
-        offset = (metric_index - (len(metric_names) - 1) / 2) * bar_spacing
-        bars = metrics_axis.bar(
-            positions + offset,
-            metric_values[:, metric_index],
-            bar_width,
-            label=metric_name,
-        )
+    metric_colors = ("tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple")
+    for metric_index, (metric_axis, metric_name, color) in enumerate(
+        zip(metric_axes, metric_names, metric_colors)
+    ):
+        values = metric_values[:, metric_index]
+        bars = metric_axis.bar(positions, values, color=color)
         labels = [
-            f"{height:.1f}" if np.isfinite(height) else ""
-            for height in metric_values[:, metric_index]
+            f"{value:.1f}" if np.isfinite(value) else ""
+            for value in values
         ]
-        metrics_axis.bar_label(bars, labels=labels, fontsize=6, padding=2)
-
-    metrics_axis.set_ylabel("Score (%) / normalized score x100")
-    metrics_axis.set_ylim(*score_axis_limits(metric_values))
-    metrics_axis.set_xticks(positions, names, rotation=0, ha="center")
-    metrics_axis.legend(ncols=4, loc="lower center", bbox_to_anchor=(0.5, 1.01))
-    metrics_axis.grid(axis="y", linestyle=":", alpha=0.5)
+        metric_axis.bar_label(bars, labels=labels, fontsize=6, padding=2)
+        metric_axis.set_title(metric_name)
+        metric_axis.set_ylabel("Score (%)")
+        metric_axis.set_ylim(*score_axis_limits(values))
+        metric_axis.set_xticks(
+            positions,
+            names,
+            rotation=35,
+            ha="right",
+            fontsize=7,
+        )
+        metric_axis.grid(axis="y", linestyle=":", alpha=0.5)
 
     runtimes = [row["runtime_seconds"] for row in results]
     runtime_bars = runtime_axis.bar(positions, runtimes, color="slateblue")
     runtime_axis.bar_label(runtime_bars, fmt="%.4f", fontsize=7, padding=2)
     runtime_axis.set_ylabel("Seconds")
     runtime_axis.set_title("Execution time")
-    runtime_axis.set_xticks(positions, names, rotation=0, ha="center")
+    runtime_axis.set_xticks(positions, names, rotation=35, ha="right", fontsize=7)
     runtime_axis.set_ylim(0, max(runtimes, default=0.0) * 1.2 or 1.0)
     runtime_axis.grid(axis="y", linestyle=":", alpha=0.5)
 
@@ -390,39 +377,30 @@ def main() -> None:
 
     if args.dataset_url:
         dataset_names = (args.name or "custom",)
-    elif args.dataset_file:
-        dataset_names = (args.name or args.dataset_file.stem,)
     else:
         dataset_names = expand_dataset_selection(args.dataset)
-    with tqdm(
-        total=4 * len(dataset_names),
-        desc="Evaluating models",
-        unit="model",
-    ) as progress:
-        results = [
-            row
-            for dataset_name in dataset_names
-            for row in evaluate_dataset(
-                dataset_name,
-                dataset_url=args.dataset_url,
-                dataset_file=args.dataset_file,
-                target_column=args.target_column,
-                has_header=False if args.no_header else None,
-                include_target=not args.no_target,
-                n_clusters=args.n_clusters,
-                beta=args.beta,
-                theta=args.theta,
-                n_init=args.n_init,
-                max_iter=args.max_iter,
-                dca_t=args.dca_t,
-                dca_max_iter=args.dca_max_iter,
-                gk_sigma=args.gk_sigma,
-                gk_tau=args.gk_tau,
-                tol=args.tol,
-                random_state=args.random_state,
-                progress=progress,
-            )
-        ]
+    results = [
+        row
+        for dataset_name in dataset_names
+        for row in evaluate_dataset(
+            dataset_name,
+            dataset_url=args.dataset_url,
+            target_column=args.target_column,
+            has_header=False if args.no_header else None,
+            include_target=not args.no_target,
+            n_clusters=args.n_clusters,
+            beta=args.beta,
+            theta=args.theta,
+            n_init=args.n_init,
+            max_iter=args.max_iter,
+            dca_t=args.dca_t,
+            dca_max_iter=args.dca_max_iter,
+            gk_sigma=args.gk_sigma,
+            gk_tau=args.gk_tau,
+            tol=args.tol,
+            random_state=args.random_state,
+        )
+    ]
     try:
         output_path, plot_path = resolve_output_paths(
             args.name,
