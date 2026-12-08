@@ -12,10 +12,10 @@ pip install -r requirements.txt
 ## Evaluate datasets
 
 ```bash
-python -m model.evaluate_mw_kmeans
-python -m model.evaluate_classic_kmeans
-python -m model.evaluate_dca
-python -m model.evaluate_gk_rdca
+python -m evaluate_mw_kmeans
+python -m evaluate_classic_kmeans
+python -m evaluate_dca
+python -m evaluate_gk_rdca
 python evaluate_all_models.py
 ```
 
@@ -35,10 +35,10 @@ Silhouette is computed on the full data up to 2,000 rows and on a fixed,
 reproducible sample of 2,000 rows for larger datasets.
 
 ```bash
-python -m model.evaluate_mw_kmeans --dataset iris
-python -m model.evaluate_classic_kmeans --dataset wine
-python -m model.evaluate_mw_kmeans --dataset yeast
-python -m model.evaluate_mw_kmeans --dataset all
+python -m evaluate_mw_kmeans --dataset iris
+python -m evaluate_classic_kmeans --dataset wine
+python -m evaluate_mw_kmeans --dataset yeast
+python -m evaluate_mw_kmeans --dataset all
 python evaluate_all_models.py --dataset iris
 ```
 
@@ -66,10 +66,10 @@ are detected automatically. Use `--no-header` for headerless files with
 categorical features when automatic header detection is ambiguous. For example:
 
 ```bash
-python -m model.evaluate_classic_kmeans --dataset-url "https://example.com/data.csv" --target-column "column_name"
-python -m model.evaluate_mw_kmeans --dataset-url "https://example.com/data.csv" --target-column "column_name"
-python -m model.evaluate_dca --dataset-url "https://example.com/data.csv" --target-column "column_name"
-python -m model.evaluate_gk_rdca --dataset-url "https://example.com/data.csv" --target-column "column_name"
+python -m evaluate_classic_kmeans --dataset-url "https://example.com/data.csv" --target-column "column_name"
+python -m evaluate_mw_kmeans --dataset-url "https://example.com/data.csv" --target-column "column_name"
+python -m evaluate_dca --dataset-url "https://example.com/data.csv" --target-column "column_name"
+python -m evaluate_gk_rdca --dataset-url "https://example.com/data.csv" --target-column "column_name"
 python evaluate_all_models.py --dataset-url "https://example.com/data.csv" --target-column "column_name"
 ```
 
@@ -85,7 +85,7 @@ reported. For example:
 
 ```bash
 python evaluate_all_models.py --dataset-url "https://example.com/unlabeled.csv" --no-target --n-clusters 3
-python -m model.evaluate_gk_rdca --dataset-url "https://example.com/unlabeled.csv" --no-target --n-clusters 3
+python -m evaluate_gk_rdca --dataset-url "https://example.com/unlabeled.csv" --no-target --n-clusters 3
 ```
 
 By default, linked CSV evaluation still treats the last column as the target

@@ -6,17 +6,17 @@ import numpy as np
 import pytest
 
 import benchmark_data
-import model.evaluate_classic_kmeans as evaluate_classic_kmeans
-import model.evaluate_mw_kmeans as evaluate_mw_kmeans
+import evaluate_classic_kmeans as evaluate_classic_kmeans
+import evaluate_mw_kmeans as evaluate_mw_kmeans
 import evaluate_all_models as evaluate_all_models
 import model.mw_kmeans as mw_kmeans
-import model.evaluate_dca as evaluate_dca
-import model.evaluate_gk_rdca as evaluate_gk_rdca
+import evaluate_dca as evaluate_dca
+import evaluate_gk_rdca as evaluate_gk_rdca
 from benchmark_data import expand_dataset_selection
-from model.evaluate_classic_kmeans import evaluate_dataset as evaluate_classic_dataset
-from model.evaluate_dca import evaluate_dataset as evaluate_dca_dataset
+from evaluate_classic_kmeans import evaluate_dataset as evaluate_classic_dataset
+from evaluate_dca import evaluate_dataset as evaluate_dca_dataset
 from model.dca import ip_dca
-from model.evaluate_mw_kmeans import (
+from evaluate_mw_kmeans import (
     RESULTS_DIR,
     evaluate_dataset,
     resolve_cluster_count,
@@ -337,6 +337,19 @@ def test_load_csv_dataset_from_url(monkeypatch):
     np.testing.assert_array_equal(labels, ["alpha", "beta", "alpha"])
 
 
+def test_load_csv_dataset_from_local_file(tmp_path):
+    dataset_file = tmp_path / "local.csv"
+    dataset_file.write_text(
+        "feature_a,feature_b,class\n0,10,alpha\n5,20,beta\n10,30,alpha\n",
+        encoding="utf-8",
+    )
+
+    features, labels = benchmark_data.load_benchmark_data(file_path=dataset_file)
+
+    np.testing.assert_allclose(features, [[0, 0], [0.5, 0.5], [1, 1]])
+    np.testing.assert_array_equal(labels, ["alpha", "beta", "alpha"])
+
+
 def test_github_blob_csv_url_is_converted_to_raw_download(monkeypatch):
     response = BytesIO(b"feature_a,feature_b,class\n0,10,alpha\n5,20,beta\n")
     calls = []
@@ -640,6 +653,17 @@ def test_combined_evaluator_runs_all_models_on_one_loaded_dataset(monkeypatch):
     load_calls = []
     model_calls = []
 
+    class FakeProgress:
+        def __init__(self):
+            self.updates = 0
+            self.stages = []
+
+        def update(self):
+            self.updates += 1
+
+        def set_postfix_str(self, stage):
+            self.stages.append(stage)
+
     def fake_load(dataset_name, **kwargs):
         load_calls.append((dataset_name, kwargs))
         if kwargs.get("include_target") is False:
@@ -680,13 +704,23 @@ def test_combined_evaluator_runs_all_models_on_one_loaded_dataset(monkeypatch):
     monkeypatch.setattr(evaluate_all_models, "ip_dca", fake_ip_dca)
     monkeypatch.setattr(evaluate_all_models, "GKRDCA", FakeGKRDCA)
 
+    progress = FakeProgress()
     results = evaluate_all_models.evaluate_dataset(
         "custom",
         dataset_url="https://example.com/data.csv",
         target_column="class",
         n_init=1,
+        progress=progress,
     )
 
+    assert progress.updates == 4
+    assert progress.stages == [
+        "MW-K-means",
+        "K-means",
+        "DCA",
+        "GK-RDCA",
+        "Complete",
+    ]
     assert len(load_calls) == 1
     assert [result["model"] for result in results] == [
         "MW-K-means",
@@ -757,6 +791,66 @@ def test_name_resolves_csv_and_png_paths_from_same_base(name):
 
     assert csv_path == RESULTS_DIR / "bank_results.csv"
     assert plot_path == RESULTS_DIR / "bank_results.png"
+
+
+def test_default_name_resolves_default_csv_and_png_paths():
+    csv_path, plot_path = evaluate_all_models.resolve_output_paths(
+        None,
+        output=None,
+        plot=None,
+    )
+
+    assert csv_path == RESULTS_DIR / "all_models_results.csv"
+    assert plot_path == RESULTS_DIR / "all_models_results.png"
+
+
+def test_custom_name_is_used_as_dataset_label(monkeypatch):
+    import sys
+
+    dataset_names = []
+    output_rows = []
+
+    def fake_evaluate_dataset(dataset_name, **kwargs):
+        dataset_names.append(dataset_name)
+        row = {
+            "model": "GK-RDCA",
+            **{
+                field: (
+                    dataset_name
+                    if field == "dataset"
+                    else None
+                    if field.endswith("_percent") or field == "silhouette_score"
+                    else 0
+                    if field in {"features", "samples", "clusters", "noise_points", "iterations"}
+                    else 0.0
+                )
+                for field in evaluate_all_models.METRIC_FIELDS
+            },
+        }
+        return [row]
+
+    monkeypatch.setattr(sys, "argv", [
+        "evaluate_all_models.py",
+        "--data-url",
+        "https://example.com/data.csv",
+        "--no-target",
+        "--n-clusters",
+        "3",
+        "--name",
+        "bank",
+    ])
+    monkeypatch.setattr(evaluate_all_models, "evaluate_dataset", fake_evaluate_dataset)
+    monkeypatch.setattr(
+        evaluate_all_models,
+        "save_combined_csv",
+        lambda rows, path: output_rows.extend(rows),
+    )
+    monkeypatch.setattr(evaluate_all_models, "save_combined_plot", lambda rows, path: None)
+
+    evaluate_all_models.main()
+
+    assert dataset_names == ["bank"]
+    assert output_rows[0]["dataset"] == "bank"
 
 
 def test_explicit_combined_output_paths_override_name_paths(tmp_path):

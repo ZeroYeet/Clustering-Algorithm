@@ -13,7 +13,7 @@ from benchmark_data import (
     load_benchmark_data,
 )
 from model.kmeans import kmeans
-from model.evaluate_mw_kmeans import (
+from evaluate_mw_kmeans import (
     RESULTS_DIR,
     print_results,
     resolve_cluster_count,

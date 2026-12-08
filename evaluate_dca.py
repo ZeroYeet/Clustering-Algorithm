@@ -11,7 +11,7 @@ from benchmark_data import (
     load_benchmark_data,
 )
 from model.dca import ip_dca
-from model.evaluate_mw_kmeans import (
+from evaluate_mw_kmeans import (
     RESULTS_DIR,
     print_results,
     resolve_cluster_count,
