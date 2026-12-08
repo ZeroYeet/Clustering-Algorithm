@@ -10,7 +10,7 @@ from benchmark_data import (
     expand_dataset_selection,
     load_benchmark_data,
 )
-from model.evaluate_mw_kmeans import (
+from evaluate_mw_kmeans import (
     METRIC_FIELDS,
     RESULTS_DIR,
     print_results,

@@ -38,7 +38,7 @@ METRIC_FIELDS = (
     "runtime_seconds",
     "iterations",
 )
-RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
+RESULTS_DIR = Path(__file__).resolve().parent / "results"
 SILHOUETTE_SAMPLE_SIZE = 2000
 
 
