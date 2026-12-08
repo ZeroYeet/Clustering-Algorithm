@@ -41,7 +41,6 @@ def evaluate_dataset(
     dataset_name: str,
     *,
     dataset_url: str | None = None,
-    dataset_file: str | Path | None = None,
     target_column: str | None = None,
     has_header: bool | None = None,
     include_target: bool = True,
@@ -56,12 +55,10 @@ def evaluate_dataset(
     gk_tau: float = 0.1,
     tol: float = 1e-6,
     random_state: int = 42,
-    progress: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Evaluate every project clustering model on one loaded dataset."""
     load_options: dict[str, Any] = {
         "url": dataset_url,
-        "file_path": dataset_file,
         "target_column": target_column,
         "has_header": has_header,
     }
@@ -331,11 +328,6 @@ def main() -> None:
         dest="dataset_url",
         help="Direct HTTP(S) URL to a tabular CSV dataset.",
     )
-    dataset_group.add_argument(
-        "--dataset-file",
-        type=Path,
-        help="Path to a local tabular CSV dataset, for example data/my_data.csv.",
-    )
     parser.add_argument(
         "--target-column",
         help="Target column name or zero-based index (default: last column).",
@@ -387,13 +379,10 @@ def main() -> None:
 
     if args.n_init <= 0:
         parser.error("--n-init must be positive")
-    if not (args.dataset_url or args.dataset_file) and (
+    if not args.dataset_url and (
         args.target_column is not None or args.no_header or args.no_target
     ):
-        parser.error(
-            "--target-column, --no-header, and --no-target require "
-            "--dataset-url or --dataset-file"
-        )
+        parser.error("--target-column, --no-header, and --no-target require --dataset-url")
     if args.no_target and args.target_column is not None:
         parser.error("--target-column cannot be used with --no-target")
     if args.no_target and args.n_clusters is None:
