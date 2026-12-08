@@ -1,2 +1,0 @@
-dataset,samples,features,clusters,silhouette_score,accuracy_percent,precision_macro_percent,recall_macro_percent,f1_macro_percent,noise_points,runtime_seconds,iterations
-yeast,1484,8,10,0.20173277434864142,39.62264150943396,37.864741623675535,44.56115988903235,36.96194822609637,0,0.11744030000409111,26
