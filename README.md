@@ -55,6 +55,11 @@ number of IP-DCA restarts.
 The built-in datasets above are separate from the benchmark datasets reported
 in the papers. Dataset notation is `objects x features / clusters`.
 
+- **bankVN80k:** Adapted from the
+  [Synthetic Banking Customer Dataset (80,000 Records)](https://github.com/lykhai2512/AI_Visualization_Helper/blob/main/AI_Vis_Helper/src/data/About-Dataset.txt).
+  The upstream [CSV](https://github.com/lykhai2512/AI_Visualization_Helper/blob/main/AI_Vis_Helper/src/data/bank_churn_dataset_80k.csv)
+  is documented as synthetic and generated programmatically; this project uses
+  a reduced version for clustering with the `cluster_group` label.
 - **IP-DCA, GK-DCA, and GK-RDCA:** Le Thi Hoai An, Le Hoai Minh, and Pham
   Dinh Tao, "New and efficient DCA based algorithms for minimum sum-of-squares
   clustering," *Pattern Recognition* 47 (2014), 388-401,
